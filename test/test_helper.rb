@@ -158,7 +158,11 @@ module CougarTest
     # none arrives.
     def receive_from(port, description)
       receiver = Thread.new { port.receive }
-      receiver.join(TIMEOUT) or flunk "timed out waiting for #{description}"
+      unless receiver.join(TIMEOUT)
+        # Don't leave it to take a later test's message.
+        receiver.kill
+        flunk "timed out waiting for #{description}"
+      end
       receiver.value
     end
 

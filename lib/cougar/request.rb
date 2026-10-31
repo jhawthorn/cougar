@@ -115,12 +115,12 @@ module Cougar
 
       headers["connection"] = should_keepalive ? "keep-alive" : "close"
 
+      chunks = body
       if !headers["content-length"] && status >= 200 && status != 204 && status != 304
-        old_body = body
-        body = []
+        chunks = []
         length = 0
-        old_body.each do |chunk|
-          body << chunk
+        body.each do |chunk|
+          chunks << chunk
           length += chunk.bytesize
         end
         headers["content-length"] = length.to_s
@@ -140,14 +140,15 @@ module Cougar
       end
       buf << "\r\n"
 
-      body.each do |chunk|
+      chunks.each do |chunk|
         buf << chunk
       end
       fast_write(buf)
 
-      body.close if body.respond_to?(:close)
-
       should_keepalive
+    ensure
+      # Rack requires this however the response went.
+      body.close if body.respond_to?(:close)
     end
 
     RACK_ENV_CONST = {

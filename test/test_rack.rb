@@ -75,6 +75,37 @@ class TestRack < Minitest::Test
     end
   end
 
+  # Reports each response body it's asked to close.
+  module ClosingApp
+    # Marked shareable here so workers needn't check: on Ruby 4.1.0dev,
+    # checking a Port from another Ractor during GC marking crashes.
+    CLOSED = Ractor.make_shareable(Ractor::Port.new)
+
+    class Body
+      def initialize(path, chunks)
+        @path = path
+        @chunks = chunks
+      end
+
+      def each(&block)
+        @chunks.each(&block)
+      end
+
+      def close
+        CLOSED.send(@path)
+      end
+    end
+
+    def self.call(env)
+      path = env["PATH_INFO"]
+      case path
+      when "/with-length" then [200, {"content-length" => "5"}, Body.new(path, ["Hello"])]
+      when "/big" then [200, {}, Body.new(path, ["x" * (32 * 1024 * 1024)])]
+      else [200, {}, Body.new(path, ["Hello"])]
+      end
+    end
+  end
+
   def env_report(response)
     response.body.lines(chomp: true).to_h { |line| line.split("=", 2) }
   end
@@ -268,5 +299,24 @@ class TestRack < Minitest::Test
     assert_equal "Hello from Cougar!\n", request(socket, "GET", "/").body
     assert_equal '{"message":"Hello, World!"}', request(socket, "GET", "/json").body
     assert_equal 404, request(socket, "GET", "/missing").status
+  end
+  def test_the_response_body_is_closed
+    @server = start_server(ClosingApp)
+    socket = connect
+
+    assert_equal "Hello", request(socket, "GET", "/without-length").body
+    assert_equal "/without-length", receive_from(ClosingApp::CLOSED, "the body to be closed")
+
+    assert_equal "Hello", request(socket, "GET", "/with-length").body
+    assert_equal "/with-length", receive_from(ClosingApp::CLOSED, "the body to be closed")
+  end
+
+  def test_the_response_body_is_closed_when_the_client_goes_away
+    @server = start_server(ClosingApp)
+    socket = connect
+    socket.write(raw_request("GET", "/big"))
+    socket.close
+
+    assert_equal "/big", receive_from(ClosingApp::CLOSED, "the body to be closed")
   end
 end
