@@ -149,6 +149,18 @@ class TestHTTP < Minitest::Test
     assert_equal "/echo", after.headers["x-path"]
   end
 
+  def test_chunked_request_bodies_are_refused_rather_than_misread
+    socket = connect
+    smuggled = raw_request("GET", "/admin")
+    socket.write(
+      "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n" \
+      "#{smuggled.bytesize.to_s(16)}\r\n#{smuggled}\r\n0\r\n\r\n"
+    )
+
+    assert_equal 501, read_response(socket).status
+    assert closed_by_server?(socket)
+  end
+
   def test_large_binary_request_body
     body = Random.new(1).bytes(2 * 1024 * 1024)
 

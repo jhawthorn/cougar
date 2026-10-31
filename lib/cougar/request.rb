@@ -80,6 +80,13 @@ module Cougar
               raise Rejected.new(400, "Invalid Content-Length: #{length_header}")
             end
 
+            # Cougar doesn't decode chunked or any other transfer coding,
+            # and reading the body by Content-Length instead could serve
+            # part of it as another request. RFC 9112 asks for a 501.
+            if @env.key?("HTTP_TRANSFER_ENCODING")
+              raise Rejected.new(501, "Transfer-Encoding is not supported")
+            end
+
             # RFC 9112 requires a Host header in HTTP/1.1, and a 400 for a
             # request without one. picohttp may check this itself in future.
             if @env["SERVER_PROTOCOL"] != "HTTP/1.0" && !@env.key?("HTTP_HOST")
