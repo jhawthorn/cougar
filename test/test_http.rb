@@ -124,6 +124,20 @@ class TestHTTP < Minitest::Test
     assert_pipelined_responses(socket)
   end
 
+  def test_bare_lf_line_endings
+    socket = connect
+    socket.write(
+      "POST /echo HTTP/1.1\nHost: localhost\nContent-Length: 5\n\nhello" \
+      "PUT /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\nabc" \
+      "GET /echo HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    )
+
+    responses = Array.new(3) { read_response(socket) }
+
+    assert_equal [["POST", "hello"], ["PUT", "abc"], ["GET", ""]],
+      responses.map { |response| [response.headers["x-method"], response.body] }
+  end
+
   def test_a_body_that_looks_like_a_request_is_not_served_as_one
     socket = connect
     smuggled = raw_request("GET", "/admin")

@@ -36,6 +36,10 @@ module Cougar
       @body_offset = nil
     end
 
+    # The blank line ending the headers. picohttp, like RFC 9112 allows,
+    # takes a bare LF as a line ending as well as CRLF.
+    HEADER_END = /\n\r?\n/
+
     def has_buffered_data?
       !@buffer.empty?
     end
@@ -52,7 +56,8 @@ module Cougar
 
           if @env
             # Find where headers end and body begins
-            @body_offset = @buffer.index("\r\n\r\n") + 4
+            header_end = @buffer.byteindex(HEADER_END)
+            @body_offset = header_end + (@buffer.getbyte(header_end + 1) == 13 ? 3 : 2)
           end
         end
 
