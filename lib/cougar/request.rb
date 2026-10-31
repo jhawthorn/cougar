@@ -172,6 +172,14 @@ module Cougar
 
     def setup_rack_env
       @env["REMOTE_ADDR"] = @remote_addr
+      # Rack requires SERVER_NAME, which picohttp takes from the Host header.
+      # An HTTP/1.0 request needn't have one, and it may be empty. Don't use
+      # the address the client connected to instead: behind a load balancer
+      # that's the server's internal address, and it would end up in
+      # redirects. Leave SERVER_PORT unset, which Rack allows, for the same
+      # reason.
+      server_name = @env["SERVER_NAME"]
+      @env["SERVER_NAME"] = "localhost" if server_name.nil? || server_name.empty?
       @env.update(RACK_ENV_CONST)
     end
 

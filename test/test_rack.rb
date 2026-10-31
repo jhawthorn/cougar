@@ -148,6 +148,11 @@ class TestRack < Minitest::Test
     assert_lint_ok raw_request("GET", "/", version: "HTTP/1.0")
   end
 
+  def test_rack_lint_accepts_a_request_without_a_host
+    assert_lint_ok "GET / HTTP/1.0\r\n\r\n"
+    assert_lint_ok "GET / HTTP/1.1\r\nHost:\r\n\r\n"
+  end
+
   def test_rack_lint_accepts_other_methods
     %w[HEAD DELETE OPTIONS PATCH].each do |method|
       assert_lint_ok raw_request(method, "/resource")
@@ -180,6 +185,21 @@ class TestRack < Minitest::Test
     assert_equal '"example.com"', env["SERVER_NAME"]
     assert_equal '"8080"', env["SERVER_PORT"]
     assert_equal '"example.com:8080"', env["HTTP_HOST"]
+  end
+
+  def test_without_a_host_server_name_is_localhost
+    @server = start_server(EnvApp)
+
+    ["GET / HTTP/1.0\r\n\r\n", "GET / HTTP/1.1\r\nHost:\r\n\r\n"].each do |data|
+      socket = connect
+      socket.write(data)
+      env = env_report(read_response(socket))
+
+      # Not the address the client connected to, which behind a load
+      # balancer is the server's internal one.
+      assert_equal '"localhost"', env["SERVER_NAME"], data.inspect
+      assert_equal "nil", env["SERVER_PORT"], data.inspect
+    end
   end
 
   def test_remote_addr_is_the_client_address
