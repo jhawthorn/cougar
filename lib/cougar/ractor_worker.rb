@@ -72,8 +72,13 @@ module Cougar
               # Other workers share this listener and may take some of the
               # pending connections first.
               while (client = server.accept_nonblock(exception: false)) != :wait_readable
-                client.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-                connections[client] = Connection.new(Cougar::Request.new(client), now)
+                begin
+                  client.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
+                  connections[client] = Connection.new(Cougar::Request.new(client), now)
+                rescue SystemCallError
+                  # The client hung up before we got to it.
+                  client.close
+                end
               end
             else
               connection = connections[io]

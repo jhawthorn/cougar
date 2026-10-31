@@ -227,6 +227,12 @@ class TestHTTP < Minitest::Test
       impatient.write(raw_request("GET", "/big?#{16 * 1024 * 1024}"))
       impatient.close
 
+      # Resets the connection, perhaps before the server has accepted it.
+      reset = connect
+      reset.write(raw_request("GET", "/big?#{16 * 1024 * 1024}"))
+      reset.setsockopt(Socket::Option.linger(true, 0))
+      reset.close
+
       3.times do
         assert_equal "Hello World", request(connect, "GET", "/").body
       end

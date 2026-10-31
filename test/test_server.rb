@@ -255,4 +255,17 @@ class TestServer < Minitest::Test
       assert_operator stalled.read.bytesize, :<, size
     end
   end
+  def test_a_client_that_resets_before_being_accepted_does_not_take_down_a_worker
+    @server = start_server(TestApp, workers: 1)
+    held, release = start_held_request
+
+    # Waits to be accepted while the only worker is busy, then resets.
+    reset = connect
+    reset.setsockopt(Socket::Option.linger(true, 0))
+    reset.close
+
+    release.call
+    assert_equal "OK", read_response(held).body
+    assert_equal "OK", request(connect, "GET", "/").body
+  end
 end
