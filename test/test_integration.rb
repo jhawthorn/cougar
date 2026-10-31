@@ -44,12 +44,13 @@ class TestIntegration < Minitest::Test
 
   def setup
     @server = Cougar::Server.new(TestApp, host: "localhost", port: 0, workers: 2)
-    @server.start
+    capture_io { @server.start }
     @port = @server.port
   end
   
   def teardown
     @server&.stop
+    @server&.join
   end
   
   def test_simple_get_request
