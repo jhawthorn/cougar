@@ -20,6 +20,10 @@ module Cougar
       silence_ractor_warning!
 
       @server = TCPServer.new(@host, @port)
+      # Don't accept connections until they send something (Linux)
+      if defined?(Socket::TCP_DEFER_ACCEPT)
+        @server.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_DEFER_ACCEPT, 1)
+      end
       @port = @server.addr[1]  # Get the actual port if it was 0
       puts "Cougar listening on #{@host}:#{@port} with #{@workers} workers"
 

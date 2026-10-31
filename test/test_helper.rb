@@ -141,6 +141,15 @@ module CougarTest
       true
     end
 
+    # True if a request on the connection is refused. For a connection the
+    # server never accepted, it can't be closed_by_server?.
+    def dead?(socket)
+      socket.write(raw_request("GET", "/"))
+      closed_by_server?(socket)
+    rescue Errno::EPIPE, Errno::ECONNRESET
+      true
+    end
+
     def monotonic_now
       Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end

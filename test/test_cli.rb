@@ -151,7 +151,7 @@ class TestCLI < Minitest::Test
     Process.kill(signal, @pid)
 
     assert wait_for_exit.success?, "exit after SIG#{signal}: #{@status.inspect}\n#{output}"
-    assert closed_by_server?(idle)
+    assert dead?(idle)
   end
 
   def test_shuts_down_promptly_on_term

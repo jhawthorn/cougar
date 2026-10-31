@@ -6,6 +6,8 @@ require "json"
 require "timeout"
 
 class TestIntegration < Minitest::Test
+  include CougarTest::ServerHelpers
+
   class TestApp
     def self.call(env)
       case env["PATH_INFO"]
@@ -286,9 +288,8 @@ class TestIntegration < Minitest::Test
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
     assert_operator elapsed, :<, 1
-    (idle + [keepalive]).each do |socket|
-      assert socket.eof?, "expected server to close the connection"
-    end
+    assert keepalive.eof?, "expected server to close the connection"
+    idle.each { |socket| assert dead?(socket) }
   ensure
     idle&.each(&:close)
     keepalive&.close
