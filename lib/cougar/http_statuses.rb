@@ -20,6 +20,7 @@ module Cougar
       304 => 'Not Modified',
       305 => 'Use Proxy',
       307 => 'Temporary Redirect',
+      308 => 'Permanent Redirect',
       400 => 'Bad Request',
       401 => 'Unauthorized',
       402 => 'Payment Required',
@@ -69,11 +70,11 @@ module Cougar
     end
 
     def self.status_line_11(code)
-      STATUS_LINES_11[code]
+      STATUS_LINES_11[code] || "HTTP/1.1 #{code} #{text_for(code)}\r\n"
     end
 
     def self.status_line_10(code)
-      STATUS_LINES_10[code]
+      STATUS_LINES_10[code] || "HTTP/1.0 #{code} #{text_for(code)}\r\n"
     end
   end
 end

@@ -192,6 +192,16 @@ class TestHTTP < Minitest::Test
     end
   end
 
+  def test_less_common_status_codes
+    socket = connect
+
+    [299, 308, 418, 425, 451, 599].each do |status|
+      response = request(socket, "GET", "/status?#{status}")
+      assert_equal status, response.status
+      assert_equal "status #{status}", response.body
+    end
+  end
+
   def test_each_value_of_a_multi_value_header_is_sent
     response = request(connect, "GET", "/cookies")
 
