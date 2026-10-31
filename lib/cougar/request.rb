@@ -64,7 +64,7 @@ module Cougar
       loop do
         if @env.nil? && !@buffer.empty?
           begin
-            @env = Picohttp.parse_request_env(@buffer)
+            @env = Picohttp.parse_request_env_with_template(@buffer, RACK_ENV_CONST)
           rescue Picohttp::ParseError => e
             raise Rejected.new(400, e.message)
           end
@@ -222,7 +222,6 @@ module Cougar
       # reason.
       server_name = @env["SERVER_NAME"]
       @env["SERVER_NAME"] = "localhost" if server_name.nil? || server_name.empty?
-      @env.update(RACK_ENV_CONST)
     end
 
     def setup_request_body(content_length)
