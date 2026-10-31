@@ -275,13 +275,23 @@ class TestHTTP < Minitest::Test
     assert_empty err
   end
 
-  def test_malformed_requests_do_not_disturb_the_server
-    capture_subprocess_io do
-      socket = connect
-      socket.write("THIS IS NOT HTTP\r\n\r\n")
+  def test_malformed_requests_get_a_400_and_are_closed
+    [
+      "THIS IS NOT HTTP\r\n\r\n",
+      "GET / HTTP/1.1\r\n\r\n",
+      "GET / HTTP/1.1\r\nHost: localhost\r\nNot a header\r\n\r\n",
+      "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: -5\r\n\r\nhello",
+      "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: five\r\n\r\nhello",
+      "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!",
+    ].each do |data|
+      _out, err = capture_subprocess_io do
+        socket = connect
+        socket.write(data)
 
-      # The server hangs up rather than waiting for more.
-      socket.read
+        assert_equal 400, read_response(socket)&.status, data.inspect
+        assert closed_by_server?(socket), data.inspect
+      end
+      assert_empty err, data.inspect
     end
 
     assert_equal "Hello World", request(connect, "GET", "/").body

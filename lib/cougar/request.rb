@@ -14,6 +14,17 @@ module Cougar
     # Raised when the client stops accepting a response mid-way.
     class TimeoutError < StandardError; end
 
+    # Raised for a request that can't be served as sent. Answer it with
+    # #reject and close the connection.
+    class Rejected < StandardError
+      attr_reader :status
+
+      def initialize(status, message)
+        super(message)
+        @status = status
+      end
+    end
+
     def initialize(client)
       @client = client
       @buffer = String.new
@@ -52,12 +63,28 @@ module Cougar
     def parse
       loop do
         if @env.nil? && !@buffer.empty?
-          @env = Picohttp.parse_request_env(@buffer)
+          begin
+            @env = Picohttp.parse_request_env(@buffer)
+          rescue Picohttp::ParseError => e
+            raise Rejected.new(400, e.message)
+          end
 
           if @env
             # Find where headers end and body begins
             header_end = @buffer.byteindex(HEADER_END)
             @body_offset = header_end + (@buffer.getbyte(header_end + 1) == 13 ? 3 : 2)
+
+            length_header = @env["CONTENT_LENGTH"]
+            if length_header && !length_header.match?(/\A\d+\z/)
+              # Negative, not a number, or more than one.
+              raise Rejected.new(400, "Invalid Content-Length: #{length_header}")
+            end
+
+            # RFC 9112 requires a Host header in HTTP/1.1, and a 400 for a
+            # request without one. picohttp may check this itself in future.
+            if @env["SERVER_PROTOCOL"] != "HTTP/1.0" && !@env.key?("HTTP_HOST")
+              raise Rejected.new(400, "Missing Host header")
+            end
           end
         end
 
@@ -156,6 +183,14 @@ module Cougar
     ensure
       # Rack requires this however the response went.
       body.close if body.respond_to?(:close)
+    end
+
+    # Answers a request that raised Rejected. Best effort, since the
+    # connection is about to close anyway.
+    def reject(status)
+      @client.write_nonblock("#{HttpStatuses.status_line_11(status)}connection: close\r\ncontent-length: 0\r\n\r\n", exception: false)
+    rescue IOError, SystemCallError
+      # The client is already gone.
     end
 
     RACK_ENV_CONST = {

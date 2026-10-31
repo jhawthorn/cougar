@@ -151,6 +151,9 @@ module Cougar
     rescue IOError, Errno::ECONNRESET, Errno::EPIPE, Cougar::Request::TimeoutError
       # The client went away or was too slow to take the response.
       false
+    rescue Cougar::Request::Rejected => e
+      request.reject(e.status)
+      false
     rescue => e
       $stderr.puts "[Worker #{worker_id}] #{e.class}: #{e.message}"
       $stderr.puts e.backtrace
