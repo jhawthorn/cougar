@@ -24,6 +24,8 @@ class TestHTTP < Minitest::Test
         [status, {}, [204, 304].include?(status) ? [] : ["status #{status}"]]
       when "/chunks"
         [200, {"content-type" => "text/plain; charset=utf-8"}, ["héllo", " ", "wörld ✓"]]
+      when "/text-and-binary"
+        [200, {"content-disposition" => %(attachment; filename="résumé.txt")}, ["héllo ", "\xFF\xFE".b]]
       when "/content-length"
         [200, {"content-length" => "5"}, ["Hel", "lo"]]
       when "/cookies"
@@ -160,6 +162,14 @@ class TestHTTP < Minitest::Test
 
     # A miscounted length would leave the next response misframed.
     assert_equal "Hello World", request(socket, "GET", "/").body
+  end
+
+  def test_response_mixing_text_and_binary
+    response = request(connect, "GET", "/text-and-binary")
+
+    assert_equal 200, response.status
+    assert_equal %(attachment; filename="résumé.txt").b, response.headers["content-disposition"]
+    assert_equal "héllo \xFF\xFE".b, response.body
   end
 
   def test_app_supplied_content_length

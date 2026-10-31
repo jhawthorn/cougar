@@ -126,22 +126,24 @@ module Cougar
         headers["content-length"] = length.to_s
       end
 
-      buf = +""
-      buf << status_line
+      # The response is bytes. Text and binary chunks can't be mixed with <<
+      # once either has non-ASCII characters.
+      buf = String.new
+      buf.append_as_bytes(status_line)
       headers.each do |name, value|
         case value
         when Array
           value.each do |v|
-            buf << name << ": " << v << "\r\n"
+            buf.append_as_bytes(name, ": ", v, "\r\n")
           end
         else
-          buf << name << ": " << value << "\r\n"
+          buf.append_as_bytes(name, ": ", value, "\r\n")
         end
       end
-      buf << "\r\n"
+      buf.append_as_bytes("\r\n")
 
       chunks.each do |chunk|
-        buf << chunk
+        buf.append_as_bytes(chunk)
       end
       fast_write(buf)
 
