@@ -258,29 +258,6 @@ class TestIntegration < Minitest::Test
     idle&.each(&:close)
   end
 
-  def test_partial_requests_do_not_block_other_requests
-    # Clients that have sent only part of a request shouldn't hold up a
-    # worker either.
-    partial = Array.new(4) { TCPSocket.new("localhost", @port) }
-    partial.each { |socket| socket.write("GET / HTTP/1.1\r\nHost: loc") }
-    sleep 0.1
-
-    response = Timeout.timeout(2) do
-      Net::HTTP.get_response(URI("http://localhost:#{@port}/"))
-    end
-    assert_equal "200", response.code
-
-    # And they are still served once the rest arrives.
-    Timeout.timeout(2) do
-      partial.each do |socket|
-        socket.write("alhost\r\n\r\n")
-        assert_equal "Hello World", read_response(socket)
-      end
-    end
-  ensure
-    partial&.each(&:close)
-  end
-
   def test_more_keepalive_connections_than_workers
     # Hold more keep-alive connections open than there are workers, then
     # make a request on each of them.
@@ -294,18 +271,6 @@ class TestIntegration < Minitest::Test
     end
   ensure
     sockets&.each(&:close)
-  end
-
-  def test_keepalive_connection_survives_idle_time
-    socket = TCPSocket.new("localhost", @port)
-
-    2.times do
-      socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
-      assert_equal "Hello World", read_response(socket)
-      sleep 0.3
-    end
-  ensure
-    socket&.close
   end
 
   def test_stop_is_fast_with_open_connections

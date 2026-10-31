@@ -143,13 +143,13 @@ module Cougar
       end
     end
 
-    def respond(status, headers, body)
+    def respond(status, headers, body, keepalive: true)
       if @env["SERVER_PROTOCOL"] == "HTTP/1.0"
         status_line = HttpStatuses.status_line_10(status)
         should_keepalive = false
       else
         status_line = HttpStatuses.status_line_11(status)
-        should_keepalive = !@env["HTTP_CONNECTION"]&.casecmp?("close")
+        should_keepalive = keepalive && !@env["HTTP_CONNECTION"]&.casecmp?("close")
       end
 
       headers["connection"] = should_keepalive ? "keep-alive" : "close"

@@ -219,8 +219,8 @@ class TestServer < Minitest::Test
     end
   end
 
-  def test_closes_connections_stalled_mid_request_after_the_keepalive_timeout
-    with_short_timeouts(keepalive: 0.5) do
+  def test_closes_connections_stalled_mid_request_after_the_read_timeout
+    with_short_timeouts(read: 0.5) do
       @server = start_server(TestApp)
       socket = connect
       socket.write("GET / HTTP/1.1\r\nHost: loc")

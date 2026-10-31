@@ -176,12 +176,10 @@ module CougarTest
     # watch them fire. This is the one place the suite reaches into Cougar's
     # internals; if the timeouts become server options, only this needs to
     # change. Start the server inside the block.
-    def with_short_timeouts(keepalive: nil, write: nil)
+    def with_short_timeouts(keepalive: nil, read: nil, write: nil)
       swaps = []
-      if keepalive
-        swaps << [Cougar::RactorWorker, :KEEPALIVE_TIMEOUT, keepalive]
-        swaps << [Cougar::RactorWorker, :SWEEP_INTERVAL, keepalive / 10.0]
-      end
+      swaps << [Cougar::RactorWorker, :KEEPALIVE_TIMEOUT, keepalive] if keepalive
+      swaps << [Cougar::RactorWorker, :READ_TIMEOUT, read] if read
       swaps << [Cougar::Request, :WRITE_TIMEOUT, write] if write
 
       originals = swaps.map do |mod, name, value|
