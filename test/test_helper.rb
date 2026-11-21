@@ -6,13 +6,6 @@ require "cougar"
 require "minitest/autorun"
 require "socket"
 
-# Ruby 4.0's TCPSocket.new can write a stray byte to whatever file descriptor
-# reuses its resolver's notification pipe, when connecting to a name with both
-# IPv4 and IPv6 addresses such as localhost (fixed on master by ruby/ruby
-# b42fdd9ef). The servers under test share this process, so the byte can land
-# at the start of a response. Connect the old way, which has no such pipe.
-Socket.tcp_fast_fallback = false
-
 module CougarTest
   # How long a test waits on a socket or a condition before giving up, so a
   # broken server fails the test instead of hanging the suite.
