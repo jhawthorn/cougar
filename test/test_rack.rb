@@ -15,6 +15,7 @@ class TestRack < Minitest::Test
   # freeze them for it.
   Ractor.make_shareable(Rack::Utils::STATUS_WITH_NO_ENTITY_BODY)
   Ractor.make_shareable(Rack::Lint::Wrapper::BODY_METHODS)
+  Ractor.make_shareable(Rack::Lint::Wrapper::StreamWrapper::REQUIRED_METHODS)
 
   # Uses rack.input and rack.errors the ways an app may, so that Lint checks
   # them too.
@@ -104,6 +105,58 @@ class TestRack < Minitest::Test
       else [200, {}, Body.new(path, ["Hello"])]
       end
     end
+  end
+
+  # Answers with Streaming Bodies (a body with call, not each), which write
+  # to the stream they're given, keep it for a thread, or move it to
+  # whoever receives on TAKEN, in another Ractor.
+  module StreamingApp
+    TAKEN = Ractor.make_shareable(Ractor::Port.new)
+
+    class Body
+      def initialize(path, &block)
+        @path = path
+        @block = block
+      end
+
+      def call(stream) = @block.call(stream)
+
+      def close
+        ClosingApp::CLOSED.send(@path)
+      end
+    end
+
+    def self.call(env)
+      path = env["PATH_INFO"]
+      body =
+        case path
+        when "/stream"
+          Body.new(path) { |stream| stream.write("Hello"); stream << " World"; stream.close }
+        when "/later"
+          # Returns at once, and finishes from a thread of its own.
+          Body.new(path) { |stream| Thread.new { sleep 0.3; stream.write("later"); stream.close } }
+        when "/move"
+          Body.new(path) { |stream| TAKEN.send(stream, move: true) }
+        when "/raise"
+          Body.new(path) { |stream| stream.write("partial"); raise "boom" }
+        else
+          return [200, {}, ["OK"]]
+        end
+      [200, {"content-type" => "text/plain"}, body]
+    end
+  end
+
+  module LintedStreamingApp
+    LINT = Ractor.make_shareable(Rack::Lint.new(StreamingApp))
+
+    def self.call(env) = LINT.call(env)
+  end
+
+  # A response read until the server closes the connection, which is how a
+  # streamed one ends: its head and its body.
+  def read_to_close(socket)
+    head, body = socket.read.split("\r\n\r\n", 2)
+    [head, body]
   end
 
   def env_report(response)
@@ -339,4 +392,89 @@ class TestRack < Minitest::Test
 
     assert_equal "/big", receive_from(ClosingApp::CLOSED, "the body to be closed")
   end
+  def test_a_streaming_body_writes_to_the_connection_until_it_closes_it
+    @server = start_server(StreamingApp)
+    socket = connect
+    socket.write(raw_request("GET", "/stream"))
+
+    head, body = read_to_close(socket)
+    assert_match %r{\AHTTP/1.1 200 OK\r\n}, head
+    assert_includes head, "connection: close"
+    refute_match(/content-length|transfer-encoding/i, head)
+    assert_equal "Hello World", body
+    assert_equal "/stream", receive_from(ClosingApp::CLOSED, "the body to be closed")
+  end
+
+  def test_a_streaming_body_can_keep_the_stream_and_the_worker_serves_others
+    @server = start_server(StreamingApp, workers: 1)
+    streamed = connect
+    streamed.write(raw_request("GET", "/later"))
+    assert_equal "/later", receive_from(ClosingApp::CLOSED, "the body to be closed")
+
+    assert_equal "OK", request(connect, "GET", "/").body
+    _, body = read_to_close(streamed)
+    assert_equal "later", body
+  end
+
+  def test_a_streaming_body_can_move_the_stream_to_another_ractor
+    @server = start_server(StreamingApp, workers: 1)
+    socket = connect
+    socket.write(raw_request("GET", "/move"))
+    stream = receive_from(StreamingApp::TAKEN, "the stream to be moved")
+    receive_from(ClosingApp::CLOSED, "the body to be closed")
+
+    assert_equal "OK", request(connect, "GET", "/").body
+    stream.write("moved")
+    stream.close
+    head, body = read_to_close(socket)
+    assert_match %r{\AHTTP/1.1 200 OK\r\n}, head
+    assert_equal "moved", body
+  end
+
+  def test_a_streaming_body_that_raises_ends_the_response
+    @server = start_server(StreamingApp, workers: 1)
+
+    _, err = capture_subprocess_io do
+      socket = connect
+      socket.write(raw_request("GET", "/raise"))
+      _, body = read_to_close(socket)
+      assert_equal "partial", body
+      assert_equal "/raise", receive_from(ClosingApp::CLOSED, "the body to be closed")
+      assert_equal "OK", request(connect, "GET", "/").body
+    end
+    assert_includes err, "boom"
+  end
+
+  def test_a_streaming_body_is_not_called_for_a_head_request
+    @server = start_server(StreamingApp)
+    socket = connect
+    socket.write(raw_request("HEAD", "/stream"))
+
+    head, body = read_to_close(socket)
+    assert_match %r{\AHTTP/1.1 200 OK\r\n}, head
+    assert_empty body, "the body wasn't called"
+    assert_equal "/stream", receive_from(ClosingApp::CLOSED, "the body to be closed")
+  end
+
+  def test_a_streaming_body_answers_http_1_0
+    @server = start_server(StreamingApp)
+    socket = connect
+    socket.write(raw_request("GET", "/stream", version: "HTTP/1.0"))
+
+    head, body = read_to_close(socket)
+    assert_match %r{\AHTTP/1.0 200 OK\r\n}, head
+    assert_equal "Hello World", body
+    assert_equal "/stream", receive_from(ClosingApp::CLOSED, "the body to be closed")
+  end
+
+  def test_rack_lint_accepts_a_streaming_body
+    @server = start_server(LintedStreamingApp)
+    socket = connect
+    socket.write(raw_request("GET", "/stream"))
+
+    head, body = read_to_close(socket)
+    assert_equal "Hello World", body, head
+    assert_equal "/stream", receive_from(ClosingApp::CLOSED, "the body to be closed")
+  end
 end
+

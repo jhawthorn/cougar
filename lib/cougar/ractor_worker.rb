@@ -59,7 +59,8 @@ module Cougar
           end
 
           RactorWorker.serve(client, request, app, worker_id) { stopping }
-          client.close
+          # A Streaming Body owns the connection, and closes it itself.
+          client.close unless request.streaming?
         end
 
         server.close

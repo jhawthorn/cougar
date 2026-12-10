@@ -143,7 +143,13 @@ module Cougar
       end
     end
 
+    # Whether the connection was given to a Streaming Body, which owns it
+    # from then on.
+    def streaming? = @streaming
+
     def respond(status, headers, body, keepalive: true)
+      return stream(status, headers, body) unless body.respond_to?(:each)
+
       if @env["SERVER_PROTOCOL"] == "HTTP/1.0"
         status_line = HttpStatuses.status_line_10(status)
         should_keepalive = false
@@ -165,22 +171,7 @@ module Cougar
         headers["content-length"] = length.to_s
       end
 
-      # The response is bytes. Text and binary chunks can't be mixed with <<
-      # once either has non-ASCII characters.
-      buf = String.new
-      buf.append_as_bytes(status_line)
-      headers.each do |name, value|
-        case value
-        when Array
-          value.each do |v|
-            buf.append_as_bytes(name, ": ", v, "\r\n")
-          end
-        else
-          buf.append_as_bytes(name, ": ", value, "\r\n")
-        end
-      end
-      buf.append_as_bytes("\r\n")
-
+      buf = head(status_line, headers)
       chunks.each do |chunk|
         buf.append_as_bytes(chunk)
       end
@@ -211,6 +202,54 @@ module Cougar
     }.freeze
 
     private
+
+    # Answers with a Streaming Body (Rack 3): the head, and then the
+    # connection, as its stream. The body writes to it as it likes and closes
+    # it when it is done, which ends the response, so the connection isn't
+    # kept alive. The body may keep the stream after call returns, and hand
+    # it to another thread or move it to another Ractor: cougar doesn't
+    # touch it again (#streaming?).
+    def stream(status, headers, body)
+      status_line = @env["SERVER_PROTOCOL"] == "HTTP/1.0" ? HttpStatuses.status_line_10(status) : HttpStatuses.status_line_11(status)
+      headers["connection"] = "close"
+      fast_write(head(status_line, headers))
+
+      # These have no body to stream.
+      return false if @env["REQUEST_METHOD"] == "HEAD" || status < 200 || status == 204 || status == 304
+
+      @streaming = true
+      begin
+        body.call(@client)
+      rescue Exception
+        # The body failed, and may not have closed the stream: the response
+        # can't be finished, so end it. (If the body moved the stream to
+        # another Ractor first, it's no longer ours to close.)
+        begin
+          @client.close
+        rescue IOError, Ractor::MovedError
+        end
+        raise
+      end
+      false
+    end
+
+    # The status line and headers, as bytes: text and binary can't be mixed
+    # with << once either has non-ASCII characters.
+    def head(status_line, headers)
+      buf = String.new
+      buf.append_as_bytes(status_line)
+      headers.each do |name, value|
+        case value
+        when Array
+          value.each do |v|
+            buf.append_as_bytes(name, ": ", v, "\r\n")
+          end
+        else
+          buf.append_as_bytes(name, ": ", value, "\r\n")
+        end
+      end
+      buf.append_as_bytes("\r\n")
+    end
 
     def setup_rack_env
       @env["REMOTE_ADDR"] = @remote_addr
