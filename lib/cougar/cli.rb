@@ -70,6 +70,10 @@ module Cougar
     end
 
     def start_server
+      # Under a service manager stdout is a pipe, which Ruby buffers: what
+      # the server says would only reach the log when it exits.
+      $stdout.sync = true
+
       _, max_file_limit = Process.getrlimit(Process::RLIMIT_NOFILE)
       Process.setrlimit(Process::RLIMIT_NOFILE, max_file_limit)
 
